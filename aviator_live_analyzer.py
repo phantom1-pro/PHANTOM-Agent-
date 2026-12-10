@@ -1,141 +1,271 @@
-"""PHANTOM AVIATOR LIVE ANALYZER — screen OCR and descriptive statistics.
-Observation only: does not log in, click, place bets, or predict future rounds.
+"""PHANTOM AVIATOR BROWSER — embedded browser + automatic history OCR.
+Reads only visible page pixels. No login automation, DOM/API scraping, betting or game control.
 """
-import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
-import threading, time, re, csv
+import sys, re, time, csv, shutil
+from io import BytesIO
 from datetime import datetime
-from collections import Counter
 from statistics import mean, median
+from collections import Counter
+
+from PySide6.QtCore import Qt, QUrl, QTimer, QObject, Signal, QRunnable, QThreadPool
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
+    QHBoxLayout, QLineEdit, QPushButton, QLabel, QFrame, QTableWidget,
+    QTableWidgetItem, QTextEdit, QFileDialog, QMessageBox, QHeaderView,
+    QSplitter)
+from PySide6.QtWebEngineWidgets import QWebEngineView
 
 try:
-    import mss
-    from PIL import Image
+    from PIL import Image, ImageOps, ImageEnhance
     import pytesseract
 except ImportError:
-    mss = Image = pytesseract = None
+    Image = ImageOps = ImageEnhance = pytesseract = None
+
+if pytesseract and sys.platform == "win32":
+    candidates = [
+        r"C:\Program Files\Tesseract-OCR\tesseract.exe",
+        r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe"
+    ]
+    for candidate in candidates:
+        import os
+        if os.path.exists(candidate):
+            pytesseract.pytesseract.tesseract_cmd = candidate
+            break
 
 def parse_values(text):
-    out=[]
-    for s in re.findall(r'(?<![\d.])(\d{1,4}(?:[.,]\d{1,3})?)\s*[xX]?', text):
+    # Require the x suffix to avoid mistaking player counts, balances, or UI labels for multipliers.
+    found = re.findall(r"(?<![\d.])(\d{1,4}(?:[.,]\d{1,3})?)\s*[xX]", text)
+    vals = []
+    for token in found:
         try:
-            v=float(s.replace(",","."))
-            if 1 <= v <= 100000: out.append(round(v,3))
-        except ValueError: pass
-    return out
+            v = float(token.replace(",", "."))
+            if 1.0 <= v <= 100000:
+                vals.append(round(v, 3))
+        except ValueError:
+            pass
+    return vals
 
-def new_values(old, cur):
-    if not cur: return []
-    if not old: return cur[:]
-    kmax=min(len(old),len(cur))
-    for k in range(kmax,0,-1):
-        if old[-k:]==cur[:k]: return cur[k:]
-        if old[:k]==cur[-k:]: return cur[:-k]
-    if old==cur: return []
-    return cur[-1:]
+def find_new(previous, current):
+    if not current:
+        return []
+    if not previous:
+        return current[:]
+    kmax = min(len(previous), len(current))
+    for k in range(kmax, 0, -1):
+        if previous[-k:] == current[:k]:
+            return current[k:]
+        if previous[:k] == current[-k:]:
+            return current[:-k]
+    if previous == current:
+        return []
+    # Conservative fallback when OCR changed a character: only add a clearly new edge value.
+    if current[0] not in previous:
+        return [current[0]]
+    if current[-1] not in previous:
+        return [current[-1]]
+    return []
 
-class App:
-    def __init__(self, root):
-        self.root=root; root.title("PHANTOM AVIATOR LIVE ANALYZER")
-        root.geometry("1040x700"); root.minsize(820,560); root.configure(bg="#10141d")
-        self.region=None; self.running=False; self.rounds=[]; self.last=[]
-        self.build(); self.refresh()
-    def build(self):
-        bg="#10141d"; panel="#1a2230"; fg="#edf2f7"; muted="#aab6c5"
-        h=tk.Frame(self.root,bg="#171e2b",padx=20,pady=14); h.pack(fill="x")
-        tk.Label(h,text="PHANTOM",bg="#171e2b",fg="#e53945",font=("Segoe UI",20,"bold")).pack(side="left")
-        tk.Label(h,text=" AVIATOR LIVE ANALYZER",bg="#171e2b",fg=fg,font=("Segoe UI",19,"bold")).pack(side="left")
-        tk.Label(h,text="WINDOWS • OCR • LIVE STATS",bg="#171e2b",fg=muted).pack(side="right")
-        bar=tk.Frame(self.root,bg=bg,padx=16,pady=12); bar.pack(fill="x")
-        self.btn(bar,"Select history strip",self.select,"#e53945").pack(side="left")
-        self.btn(bar,"Start live reading",self.start,"#168b45").pack(side="left",padx=7)
-        self.btn(bar,"Stop",self.stop,"#34445c").pack(side="left")
-        self.btn(bar,"Export CSV",self.export,"#34445c").pack(side="left",padx=7)
-        self.status=tk.Label(bar,text="Select the horizontal multiplier history row",bg=bg,fg=muted); self.status.pack(side="right")
-        cards=tk.Frame(self.root,bg=bg,padx=12); cards.pack(fill="x")
-        self.metrics={}
-        for key,label in [("n","Captured rounds"),("avg","Average"),("med","Median"),("max","Highest")]:
-            f=tk.Frame(cards,bg=panel,padx=14,pady=12); f.pack(side="left",expand=True,fill="x",padx=5)
-            tk.Label(f,text=label.upper(),bg=panel,fg=muted,font=("Segoe UI",8,"bold")).pack(anchor="w")
-            v=tk.Label(f,text="—",bg=panel,fg=fg,font=("Segoe UI",20,"bold")); v.pack(anchor="w"); self.metrics[key]=v
-        body=tk.Frame(self.root,bg=bg,padx=16,pady=14); body.pack(fill="both",expand=True)
-        left=tk.Frame(body,bg=panel,padx=10,pady=10); left.pack(side="left",fill="both",expand=True,padx=(0,6))
-        tk.Label(left,text="Captured rounds",bg=panel,fg=fg,font=("Segoe UI",11,"bold")).pack(anchor="w")
-        self.tree=ttk.Treeview(left,columns=("time","mult","band"),show="headings")
-        for c,t,w in [("time","Time",110),("mult","Multiplier",100),("band","Range",120)]:
-            self.tree.heading(c,text=t); self.tree.column(c,width=w,anchor="center")
-        self.tree.pack(fill="both",expand=True,pady=8)
-        right=tk.Frame(body,bg=panel,padx=10,pady=10); right.pack(side="left",fill="both",expand=True,padx=(6,0))
-        tk.Label(right,text="Statistical analysis",bg=panel,fg=fg,font=("Segoe UI",11,"bold")).pack(anchor="w")
-        self.report=tk.Text(right,bg="#121925",fg=fg,relief="flat",wrap="word",font=("Segoe UI",9),padx=10,pady=10)
-        self.report.pack(fill="both",expand=True,pady=8)
-        foot=tk.Frame(self.root,bg="#171e2b",padx=14,pady=7); foot.pack(fill="x")
-        tk.Label(foot,text="Historical statistics only — no reliable next-round prediction or betting automation.",bg="#171e2b",fg=muted,font=("Segoe UI",8)).pack(anchor="w")
-    def btn(self,p,t,cmd,c):
-        return tk.Button(p,text=t,command=cmd,bg=c,fg="white",activebackground=c,relief="flat",padx=12,pady=8,font=("Segoe UI",9,"bold"))
-    def select(self):
-        if mss is None: messagebox.showerror("Setup","Run install_requirements.bat and install Tesseract OCR first."); return
-        self.root.withdraw(); time.sleep(.25)
-        with mss.mss() as s: shot=s.grab(s.monitors[1])
-        im=Image.frombytes("RGB",shot.size,shot.rgb)
-        win=tk.Toplevel(); win.attributes("-fullscreen",True); win.attributes("-topmost",True); win.attributes("-alpha",.35); win.configure(bg="black")
-        c=tk.Canvas(win,bg="black",highlightthickness=0,cursor="cross"); c.pack(fill="both",expand=True)
-        tk.Label(win,text="Drag over ONLY the horizontal multiplier history strip, then release. ESC cancels.",bg="#111827",fg="white",font=("Segoe UI",12,"bold"),padx=12,pady=8).place(x=20,y=20)
-        pos={}; box=[None]
-        def down(e): pos.update(x=e.x,y=e.y); box[0]=c.create_rectangle(e.x,e.y,e.x,e.y,outline="red",width=3)
-        def move(e):
-            if box[0]: c.coords(box[0],pos["x"],pos["y"],e.x,e.y)
-        def up(e):
-            x,y=pos["x"],pos["y"]; w,h=abs(e.x-x),abs(e.y-y)
-            if w<60 or h<8: messagebox.showwarning("Selection","Select the full multiplier strip."); return
-            self.region=(min(x,e.x),min(y,e.y),w,h); win.destroy(); self.root.deiconify(); self.status.config(text=f"Selected region {w}×{h}")
-        c.bind("<Button-1>",down); c.bind("<B1-Motion>",move); c.bind("<ButtonRelease-1>",up)
-        win.bind("<Escape>",lambda e:(win.destroy(),self.root.deiconify()))
-    def start(self):
-        if mss is None: messagebox.showerror("Setup","Install packages and Tesseract OCR first."); return
-        if not self.region: messagebox.showinfo("Select region","Select the history strip first."); return
-        if self.running:return
-        self.running=True; threading.Thread(target=self.loop,daemon=True).start(); self.status.config(text="LIVE — reading visible history")
-    def stop(self): self.running=False; self.status.config(text="Stopped")
-    def loop(self):
-        while self.running:
-            try:
-                x,y,w,h=self.region
-                with mss.mss() as s: shot=s.grab({"left":x,"top":y,"width":w,"height":h})
-                im=Image.frombytes("RGB",shot.size,shot.rgb).resize((w*3,h*3)).convert("L")
-                txt=pytesseract.image_to_string(im,config="--psm 7 -c tessedit_char_whitelist=0123456789.xX,")
-                vals=parse_values(txt); fresh=new_values(self.last,vals)
-                if fresh:
-                    stamp=datetime.now().strftime("%H:%M:%S")
-                    self.rounds.extend({"time":stamp,"multiplier":v} for v in fresh)
-                    self.root.after(0,self.refresh)
-                if vals:self.last=vals
-                self.root.after(0,lambda t=txt.strip():self.status.config(text="LIVE — OCR: "+t[:65]))
-            except Exception as e:self.root.after(0,lambda err=str(e):self.status.config(text="OCR: "+err[:60]))
-            time.sleep(1)
-    def band(self,v):
-        return "1.00–1.49x" if v<1.5 else "1.50–1.99x" if v<2 else "2–4.99x" if v<5 else "5–9.99x" if v<10 else "10x+"
-    def refresh(self):
+class ScanSignals(QObject):
+    done = Signal(list, str)
+
+class ScanTask(QRunnable):
+    def __init__(self, image):
+        super().__init__()
+        self.image = image
+        self.signals = ScanSignals()
+    def run(self):
+        try:
+            w, h = self.image.size
+            # Winner's recent-round strip sits above the main crash canvas. Search a
+            # narrow horizontal zone automatically; no user-drawn crop is required.
+            candidates = []
+            x1, x2 = int(w * 0.24), int(w * 0.995)
+            band_h = max(28, int(h * 0.055))
+            for top_ratio in (0.105, 0.125, 0.145, 0.165, 0.185, 0.205, 0.225):
+                y = int(h * top_ratio)
+                crop = self.image.crop((x1, y, x2, min(h, y + band_h)))
+                crop = crop.resize((crop.width * 3, crop.height * 3))
+                crop = ImageOps.autocontrast(crop.convert("L"))
+                crop = ImageEnhance.Contrast(crop).enhance(1.5)
+                txt = pytesseract.image_to_string(
+                    crop, config="--psm 7 -c tessedit_char_whitelist=0123456789.xX,"
+                )
+                vals = parse_values(txt)
+                if len(vals) > len(candidates):
+                    candidates = vals
+            self.signals.done.emit(candidates, "OCR found " + str(len(candidates)) + " multipliers")
+        except Exception as exc:
+            self.signals.done.emit([], "OCR error: " + str(exc)[:100])
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("PHANTOM AVIATOR BROWSER")
+        self.resize(1450, 900)
+        self.setMinimumSize(1000, 650)
+        self.rounds = []
+        self.last_strip = []
+        self.scanning = False
+        self.pool = QThreadPool.globalInstance()
+        self.build_ui()
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.capture_page)
+        self.browser.loadFinished.connect(self.page_loaded)
+        self.navigate(QUrl("https://winner.com"))
+
+    def build_ui(self):
+        self.setStyleSheet("""
+          QMainWindow, QWidget { background:#10141d; color:#edf2f7; }
+          QLineEdit { background:#202a39; color:white; border:1px solid #39465a; border-radius:7px; padding:10px; font-size:14px; }
+          QPushButton { background:#29374b; color:white; border:0; border-radius:7px; padding:9px 13px; font-weight:600; }
+          QPushButton:hover { background:#3b4d66; }
+          QTableWidget, QTextEdit { background:#151e2b; color:#edf2f7; border:0; gridline-color:#2c394b; }
+          QHeaderView::section { background:#202a39; color:#b9c5d5; padding:7px; border:0; }
+        """)
+        base = QWidget(); self.setCentralWidget(base)
+        root = QVBoxLayout(base); root.setContentsMargins(12,12,12,12); root.setSpacing(9)
+
+        head = QHBoxLayout()
+        brand = QLabel("PHANTOM")
+        brand.setStyleSheet("color:#f04452;font-size:23px;font-weight:900")
+        title = QLabel(" AVIATOR BROWSER")
+        title.setStyleSheet("font-size:22px;font-weight:800")
+        head.addWidget(brand); head.addWidget(title); head.addStretch()
+        self.live_label = QLabel("● READY")
+        self.live_label.setStyleSheet("color:#9aa9bb;font-weight:700")
+        head.addWidget(self.live_label); root.addLayout(head)
+
+        nav = QHBoxLayout()
+        for label, action in [("←", self.browser_back), ("→", self.browser_forward), ("↻", self.browser_reload)]:
+            b=QPushButton(label); b.setFixedWidth(42); b.clicked.connect(action); nav.addWidget(b)
+        self.address = QLineEdit("https://winner.com")
+        self.address.setPlaceholderText("Andika website, urugero winner.com")
+        self.address.returnPressed.connect(self.go_address)
+        nav.addWidget(self.address, 1)
+        go=QPushButton("GO"); go.clicked.connect(self.go_address); nav.addWidget(go)
+        root.addLayout(nav)
+
+        self.browser = QWebEngineView()
+        self.browser.setMinimumHeight(340)
+        root.addWidget(self.browser, 6)
+
+        statsbar = QHBoxLayout()
+        self.metric_labels={}
+        for key, caption in [("count","ROUNDS"),("avg","AVERAGE"),("median","MEDIAN"),("max","HIGHEST")]:
+            card=QFrame(); card.setStyleSheet("QFrame{background:#1a2432;border-radius:8px}")
+            lay=QVBoxLayout(card); lay.setContentsMargins(13,8,13,8)
+            lab=QLabel(caption); lab.setStyleSheet("color:#9eacbd;font-size:10px;font-weight:700")
+            val=QLabel("—"); val.setStyleSheet("font-size:19px;font-weight:800")
+            lay.addWidget(lab); lay.addWidget(val); statsbar.addWidget(card,1)
+            self.metric_labels[key]=val
+        root.addLayout(statsbar)
+
+        lower=QSplitter(Qt.Horizontal)
+        self.table=QTableWidget(0,3); self.table.setHorizontalHeaderLabels(["TIME","MULTIPLIER","BAND"])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.table.setAlternatingRowColors(True)
+        self.report=QTextEdit(); self.report.setReadOnly(True)
+        self.report.setPlaceholderText("Live analysis will appear here after Aviator history is detected.")
+        lower.addWidget(self.table); lower.addWidget(self.report); lower.setSizes([600,700])
+        root.addWidget(lower,3)
+
+        foot=QHBoxLayout()
+        self.status=QLabel("Open Winner.com in the browser above, then enter Aviator. Automatic scan starts when page loads.")
+        self.status.setStyleSheet("color:#aab6c5;font-size:11px")
+        foot.addWidget(self.status,1)
+        export=QPushButton("Export CSV"); export.clicked.connect(self.export_csv); foot.addWidget(export)
+        root.addLayout(foot)
+
+    def navigate(self, url):
+        text=url.toString() if isinstance(url,QUrl) else str(url)
+        if not re.match(r"^https?://",text,re.I):
+            text="https://"+text
+        self.browser.setUrl(QUrl(text))
+    def go_address(self): self.navigate(self.address.text().strip())
+    def browser_back(self): self.browser.back()
+    def browser_forward(self): self.browser.forward()
+    def browser_reload(self): self.browser.reload()
+    def page_loaded(self, ok):
+        self.address.setText(self.browser.url().toString())
+        if ok:
+            self.live_label.setText("● AUTO SCAN")
+            self.live_label.setStyleSheet("color:#37d67a;font-weight:800")
+            if not self.timer.isActive(): self.timer.start(2200)
+            self.status.setText("Browser ready. Looking automatically for the visible multiplier history strip.")
+        else:
+            self.status.setText("Page did not load. Check the address or internet connection.")
+
+    def capture_page(self):
+        if self.scanning or Image is None or not self.browser.isVisible():
+            return
+        try:
+            pix=self.browser.grab()
+            qimg=pix.toImage().convertToFormat(4)  # QImage.Format_RGBA8888
+            ptr=qimg.bits()
+            raw=bytes(ptr)
+            image=Image.frombytes("RGBA",(qimg.width(),qimg.height()),raw,qimg.bytesPerLine(),"raw","RGBA").convert("RGB")
+            self.scanning=True
+            task=ScanTask(image)
+            task.signals.done.connect(self.scan_done)
+            self.pool.start(task)
+        except Exception as exc:
+            self.status.setText("Screen capture issue: "+str(exc)[:100])
+
+    def scan_done(self, vals, message):
+        self.scanning=False
+        if vals:
+            fresh=find_new(self.last_strip,vals)
+            if fresh:
+                stamp=datetime.now().strftime("%H:%M:%S")
+                for v in fresh:
+                    self.rounds.append({"time":stamp,"multiplier":v})
+                self.refresh_stats()
+            self.last_strip=vals
+            self.status.setText(f"AUTO SCAN active — {message}; {len(self.rounds)} values stored.")
+        else:
+            self.status.setText("AUTO SCAN active — searching for Aviator history. Open the game if not already open.")
+
+    @staticmethod
+    def band(v):
+        if v<1.5:return "1.00–1.49x"
+        if v<2:return "1.50–1.99x"
+        if v<5:return "2.00–4.99x"
+        if v<10:return "5.00–9.99x"
+        return "10x+"
+
+    def refresh_stats(self):
         vals=[r["multiplier"] for r in self.rounds]; n=len(vals)
-        self.metrics["n"].config(text=str(n))
-        for k,val in [("avg",f"{mean(vals):.2f}x" if n else "—"),("med",f"{median(vals):.2f}x" if n else "—"),("max",f"{max(vals):.2f}x" if n else "—")]:
-            self.metrics[k].config(text=val)
-        for i in self.tree.get_children():self.tree.delete(i)
-        for r in reversed(self.rounds[-300:]):self.tree.insert("","end",values=(r["time"],f'{r["multiplier"]:.2f}x',self.band(r["multiplier"])))
-        self.report.delete("1.0","end")
-        if not n:
-            self.report.insert("end","1. Open Winner.com and enter Aviator.\n2. Select the thin history strip above the game.\n3. Start live reading.\n\nThe app reads visible screen text only.");return
+        self.metric_labels["count"].setText(str(n))
+        self.metric_labels["avg"].setText(f"{mean(vals):.2f}x" if n else "—")
+        self.metric_labels["median"].setText(f"{median(vals):.2f}x" if n else "—")
+        self.metric_labels["max"].setText(f"{max(vals):.2f}x" if n else "—")
+        self.table.setRowCount(0)
+        for r in reversed(self.rounds[-300:]):
+            row=self.table.rowCount(); self.table.insertRow(row)
+            for col,val in enumerate([r["time"],f'{r["multiplier"]:.2f}x',self.band(r["multiplier"])]):
+                self.table.setItem(row,col,QTableWidgetItem(str(val)))
         counts=Counter(self.band(v) for v in vals)
-        lines=[f"Captured observations: {n}",f"Mean: {mean(vals):.3f}x | Median: {median(vals):.3f}x",f"Min/Max: {min(vals):.2f}x / {max(vals):.2f}x","","OBSERVED DISTRIBUTION"]
-        for b in ["1.00–1.49x","1.50–1.99x","2–4.99x","5–9.99x","10x+"]:lines.append(f"{b}: {counts[b]} ({counts[b]/n*100:.1f}%)")
-        lines += ["","INTERPRETATION","These describe only the captured historical sample. A streak or pattern does not establish what the next round will do.","OCR can misread or miss values; compare the capture with the website history."]
-        self.report.insert("end","\n".join(lines))
-    def export(self):
-        if not self.rounds:messagebox.showinfo("No data","No captured rounds yet.");return
-        p=filedialog.asksaveasfilename(defaultextension=".csv",filetypes=[("CSV","*.csv")],initialfile="aviator_live_history.csv")
-        if p:
-            with open(p,"w",newline="",encoding="utf-8") as f:
-                w=csv.DictWriter(f,fieldnames=["time","multiplier"]);w.writeheader();w.writerows(self.rounds)
-            messagebox.showinfo("Exported",f"Saved {len(self.rounds)} captured values.")
+        lines=[f"Captured rounds: {n}",f"Mean: {mean(vals):.3f}x | Median: {median(vals):.3f}x",
+               f"Minimum: {min(vals):.2f}x | Maximum: {max(vals):.2f}x","","OBSERVED DISTRIBUTION"]
+        for band in ["1.00–1.49x","1.50–1.99x","2.00–4.99x","5.00–9.99x","10x+"]:
+            lines.append(f"{band}: {counts[band]} ({counts[band]/n*100:.1f}%)")
+        lines += ["","LIMITS","These are descriptive statistics from the rounds the OCR has captured.",
+                  "They do not predict the next round. Random game outcomes can remain independent.",
+                  "Check the captured values against the visible website history; OCR can miss or misread values."]
+        self.report.setPlainText("\n".join(lines))
+
+    def export_csv(self):
+        if not self.rounds:
+            QMessageBox.information(self,"No data","No rounds captured yet."); return
+        path,_=QFileDialog.getSaveFileName(self,"Export round history","aviator_history.csv","CSV files (*.csv)")
+        if path:
+            with open(path,"w",newline="",encoding="utf-8") as f:
+                writer=csv.DictWriter(f,fieldnames=["time","multiplier"])
+                writer.writeheader(); writer.writerows(self.rounds)
+            QMessageBox.information(self,"Export complete",f"Saved {len(self.rounds)} captured rounds.")
+
 if __name__=="__main__":
-    root=tk.Tk(); App(root); root.mainloop()
+    app=QApplication(sys.argv)
+    app.setFont(QFont("Segoe UI",9))
+    window=MainWindow(); window.show()
+    sys.exit(app.exec())
