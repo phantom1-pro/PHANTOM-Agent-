@@ -1,36 +1,28 @@
-# PHANTOM-Agent-
+# PHANTOM AVIATOR BROWSER
 
-## PHANTOM AVIATOR LIVE ANALYZER
+A Windows desktop app with its own embedded browser. Type a website such as `winner.com` in the address bar, open Aviator, and the app automatically scans the visible page for the horizontal multiplier-history strip using OCR. No manual screen-region selection is required.
 
-Windows desktop tool that reads the visible Aviator multiplier-history strip using screen capture and OCR, then displays descriptive statistics.
+## Features
+- Embedded browser with address bar, back, forward and reload.
+- Automatic periodic screen capture and OCR scan.
+- Captured multiplier history, average, median, maximum and distribution.
+- Export captured values to CSV.
+- Does not log into accounts, scrape private APIs/DOM, click game controls, or place bets.
 
-### Features
-- Select the on-screen history strip with the mouse.
-- OCR scan once per second while the app is running.
-- Captured round list, mean, median, maximum and multiplier-band distribution.
-- Export captured observations to CSV.
-- No website login, DOM scraping, clicking, betting or account access.
-
-### Windows setup
+## Windows setup
 1. Install Python 3.10+ and enable **Add Python to PATH**.
 2. Install Tesseract OCR for Windows: https://github.com/UB-Mannheim/tesseract/wiki
-3. If Tesseract is not in PATH, add this line near the imports in `aviator_live_analyzer.py` (adjust the path if needed):
-   ```python
-   pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
-   ```
-4. Run `install_requirements.bat`.
-5. Run `run_live_analyzer.bat`.
-6. Open Winner.com > Aviator. In the app choose **Select history strip**, drag over the horizontal row of small multipliers above the game, then choose **Start live reading**.
+3. Run `install_requirements.bat`.
+4. Run `run_live_analyzer.bat`.
+5. Type `winner.com` in the app address bar, open Aviator. Automatic OCR starts when the page is loaded.
 
-### Build a Windows EXE locally
-```bat
-python -m pip install pyinstaller
-python -m PyInstaller --onefile --windowed --name PHANTOM-Aviator-Live aviator_live_analyzer.py
+Tesseract is an external OCR engine and must be installed on the computer. The app checks common Windows install locations automatically. If yours is elsewhere, add this line after importing pytesseract in the Python file, using your actual path:
+```python
+pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
 ```
-The executable is created under `dist\\`.
 
-### Downloadable build artifact
-Open the repository's **Actions** tab, run **Build Windows EXE**, then download the artifact named `PHANTOM-Aviator-Live-Windows` from the completed workflow run.
+## Download Windows EXE
+Open the repository **Actions** tab, choose **Build Windows EXE**, click **Run workflow**, then download artifact `PHANTOM-Aviator-Browser-Windows` from the completed run.
 
-### Important limitations
-This is a screen OCR prototype. It must be tested on the actual browser layout; OCR may misread or omit values, and the strip may show only a limited number of recent rounds. Verify captured values against the game. Historical frequencies and streaks are descriptive only and cannot reliably predict the next random outcome. The app does not place bets or automate gameplay.
+## OCR limitations
+The automatic scanner searches a predefined horizontal zone near the top of the game page, based on the supplied Winner.com layout. If the website changes its layout, browser zoom, screen scaling, or responsive mode, OCR may fail to find the strip or may misread values. Compare captured data with the visible game history. The app does not predict the next random result; past rounds do not establish what comes next.
