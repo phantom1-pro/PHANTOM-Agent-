@@ -1,0 +1,30 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'aviator_live_analyzer.py'
+      - '.github/workflows/build-windows.yml'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install mss Pillow pytesseract pyinstaller
+      - name: Build executable
+        run: pyinstaller --onefile --windowed --name PHANTOM-Aviator-Live aviator_live_analyzer.py
+      - name: Upload EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PHANTOM-Aviator-Live-Windows
+          path: dist/PHANTOM-Aviator-Live.exe
+          if-no-files-found: error
