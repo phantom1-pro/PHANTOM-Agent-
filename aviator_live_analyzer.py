@@ -77,26 +77,21 @@ class ScanTask(QRunnable):
     def run(self):
         try:
             w, h = self.image.size
-            # Winner's recent-round strip sits above the main crash canvas. Search a
-            # narrow horizontal zone automatically; no user-drawn crop is required.
-            candidates = []
-            x1, x2 = int(w * 0.24), int(w * 0.995)
-            band_h = max(28, int(h * 0.055))
-            for top_ratio in (0.105, 0.125, 0.145, 0.165, 0.185, 0.205, 0.225):
-                y = int(h * top_ratio)
-                crop = self.image.crop((x1, y, x2, min(h, y + band_h)))
-                crop = crop.resize((crop.width * 3, crop.height * 3))
-                crop = ImageOps.autocontrast(crop.convert("L"))
-                crop = ImageEnhance.Contrast(crop).enhance(1.5)
-                txt = pytesseract.image_to_string(
-                    crop, config="--psm 7 -c tessedit_char_whitelist=0123456789.xX,"
-                )
-                vals = parse_values(txt)
-                if len(vals) > len(candidates):
-                    candidates = vals
-            self.signals.done.emit(candidates, "OCR found " + str(len(candidates)) + " multipliers")
+            # Winner's Round History is a wide panel with multipliers on two rows.
+            # Scan the whole panel, not the old thin single-row strip.
+            x1, x2 = int(w * 0.27), int(w * 0.995)
+            y1, y2 = int(h * 0.24), int(h * 0.56)
+            crop = self.image.crop((x1, y1, x2, y2))
+            crop = crop.resize((crop.width * 3, crop.height * 3))
+            gray = ImageOps.autocontrast(crop.convert('L'))
+            gray = ImageEnhance.Contrast(gray).enhance(1.7)
+            txt = pytesseract.image_to_string(
+                gray, config='--psm 6 -c tessedit_char_whitelist=0123456789.xX,'
+            )
+            vals = parse_values(txt)
+            self.signals.done.emit(vals, 'History panel OCR: ' + str(len(vals)) + ' multipliers')
         except Exception as exc:
-            self.signals.done.emit([], "OCR error: " + str(exc)[:100])
+            self.signals.done.emit([], 'OCR error: ' + str(exc)[:100])
 
 class MainWindow(QMainWindow):
     def __init__(self):
@@ -229,7 +224,7 @@ class MainWindow(QMainWindow):
             self.last_strip=vals
             self.status.setText(f"AUTO SCAN active — {message}; {len(self.rounds)} values stored.")
         else:
-            self.status.setText("AUTO SCAN active — searching for Aviator history. Open the game if not already open.")
+            self.status.setText(message + " — check that the Round History panel is visible and expanded.")
 
     @staticmethod
     def band(v):
