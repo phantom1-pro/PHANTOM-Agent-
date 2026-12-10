@@ -26,3 +26,7 @@ Open the repository **Actions** tab, choose **Build Windows EXE**, click **Run w
 
 ## OCR limitations
 The automatic scanner searches a predefined horizontal zone near the top of the game page, based on the supplied Winner.com layout. If the website changes its layout, browser zoom, screen scaling, or responsive mode, OCR may fail to find the strip or may misread values. Compare captured data with the visible game history. The app does not predict the next random result; past rounds do not establish what comes next.
+
+
+## Windows screen-capture fix
+The app captures the visible embedded-browser rectangle using MSS (desktop capture), not QtWebEngine's widget-grab path. This avoids the Windows `decoder 5368 not available` failure seen on some GPU/video surfaces. Keep the app window visible and do not minimize it while automatic OCR is running. Windows display scaling is accounted for using the browser widget's device-pixel ratio.
