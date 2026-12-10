@@ -8,7 +8,7 @@ from statistics import mean, median
 from collections import Counter
 
 from PySide6.QtCore import Qt, QUrl, QTimer, QObject, Signal, QRunnable, QThreadPool
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QFont, QImage
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
     QHBoxLayout, QLineEdit, QPushButton, QLabel, QFrame, QTableWidget,
     QTableWidgetItem, QTextEdit, QFileDialog, QMessageBox, QHeaderView,
@@ -200,7 +200,7 @@ class MainWindow(QMainWindow):
             return
         try:
             pix=self.browser.grab()
-            qimg=pix.toImage().convertToFormat(4)  # QImage.Format_RGBA8888
+            qimg=pix.toImage().convertToFormat(QImage.Format.Format_RGBA8888)
             ptr=qimg.bits()
             raw=bytes(ptr)
             image=Image.frombytes("RGBA",(qimg.width(),qimg.height()),raw,qimg.bytesPerLine(),"raw","RGBA").convert("RGB")
