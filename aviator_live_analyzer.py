@@ -7,7 +7,7 @@ from datetime import datetime
 from statistics import mean, median
 from collections import Counter
 
-from PySide6.QtCore import Qt, QUrl, QTimer, QObject, Signal, QRunnable, QThreadPool
+from PySide6.QtCore import Qt, QUrl, QTimer, QObject, Signal, QRunnable, QThreadPool, QPoint
 from PySide6.QtGui import QFont, QImage
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
     QHBoxLayout, QLineEdit, QPushButton, QLabel, QFrame, QTableWidget,
@@ -18,8 +18,9 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 try:
     from PIL import Image, ImageOps, ImageEnhance
     import pytesseract
+    import mss
 except ImportError:
-    Image = ImageOps = ImageEnhance = pytesseract = None
+    Image = ImageOps = ImageEnhance = pytesseract = mss = None
 
 if pytesseract and sys.platform == "win32":
     candidates = [
@@ -196,14 +197,19 @@ class MainWindow(QMainWindow):
             self.status.setText("Page did not load. Check the address or internet connection.")
 
     def capture_page(self):
-        if self.scanning or Image is None or not self.browser.isVisible():
+        if self.scanning or Image is None or mss is None or not self.browser.isVisible():
             return
         try:
-            pix=self.browser.grab()
-            qimg=pix.toImage().convertToFormat(QImage.Format.Format_RGBA8888)
-            ptr=qimg.bits()
-            raw=bytes(ptr)
-            image=Image.frombytes("RGBA",(qimg.width(),qimg.height()),raw,qimg.bytesPerLine(),"raw","RGBA").convert("RGB")
+            # Capture the browser's visible desktop rectangle with MSS instead of
+            # QWidget.grab(). QtWebEngine can report decoder 5368 on some Windows
+            # GPU/video surfaces; desktop capture bypasses that failing path.
+            origin=self.browser.mapToGlobal(QPoint(0,0))
+            dpr=self.browser.devicePixelRatioF()
+            left=round(origin.x()*dpr); top=round(origin.y()*dpr)
+            width=round(self.browser.width()*dpr); height=round(self.browser.height()*dpr)
+            with mss.mss() as screen:
+                shot=screen.grab({"left":left,"top":top,"width":width,"height":height})
+                image=Image.frombytes("RGB",shot.size,shot.rgb)
             self.scanning=True
             task=ScanTask(image)
             task.signals.done.connect(self.scan_done)
