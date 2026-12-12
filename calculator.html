@@ -1,57 +1,24 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PHANTOM | Aviator Calculator</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#111318"><title>PHANTOM Calculator</title>
 <style>
-:root{color-scheme:dark;--bg:#10141d;--panel:#1a2432;--field:#202a39;--line:#39465a;--text:#edf2f7;--muted:#9eacbd;--red:#f04452;--green:#37d67a}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI",Arial,sans-serif;min-height:100vh;padding:28px}
-main{max-width:900px;margin:auto}.head{display:flex;align-items:center;gap:12px;margin-bottom:24px}.brand{font-size:25px;font-weight:900;color:var(--red)}h1{font-size:22px;margin:0}.sub{color:var(--muted);margin:4px 0 22px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}.card{background:var(--panel);border:1px solid #273447;border-radius:14px;padding:20px;box-shadow:0 12px 35px #0002}h2{font-size:17px;margin:0 0 16px}.field{margin:12px 0}.field label{display:block;color:var(--muted);font-size:13px;margin-bottom:6px}.field input{width:100%;padding:12px;border-radius:8px;border:1px solid var(--line);background:var(--field);color:white;font-size:17px;outline:none}.field input:focus{border-color:var(--red)}
-.result{background:#111a26;border-radius:10px;padding:14px;margin-top:14px}.result small{display:block;color:var(--muted)}.value{font-size:25px;font-weight:800;margin-top:3px}.green{color:var(--green)}.muted{color:var(--muted)}button{border:0;border-radius:8px;padding:11px 14px;background:#29374b;color:white;font-weight:700;cursor:pointer}button:hover{background:#3b4d66}.keys{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.keys button{font-size:17px;padding:14px 5px}.keys .op{background:#394b64}.keys .clear{background:#71323c}.screen{width:100%;padding:14px;margin-bottom:12px;border-radius:8px;border:1px solid var(--line);background:var(--field);color:white;text-align:right;font-size:25px}.note{color:var(--muted);font-size:12px;margin-top:18px}
-@media(max-width:500px){body{padding:16px}.card{padding:16px}}
-</style>
-</head>
-<body><main>
-<header class="head"><div class="brand">PHANTOM</div><h1>AVIATOR CALCULATOR</h1></header>
-<p class="sub">Simple arithmetic and multiplier payout calculations. This tool does not predict game results.</p>
-<section class="grid">
-<div class="card">
-<h2>Multiplier calculator</h2>
-<div class="field"><label for="stake">Stake / amount</label><input id="stake" type="number" min="0" step="any" placeholder="e.g. 1000"></div>
-<div class="field"><label for="multiplier">Multiplier (x)</label><input id="multiplier" type="number" min="1" step="any" placeholder="e.g. 2.50"></div>
-<div class="result"><small>Gross return (stake × multiplier)</small><div class="value" id="gross">—</div></div>
-<div class="result"><small>Net profit (gross return − stake)</small><div class="value green" id="profit">—</div></div>
-<button id="resetPayout" style="margin-top:12px">Clear values</button>
-</div>
-<div class="card">
-<h2>Basic calculator</h2>
-<input class="screen" id="screen" aria-label="Calculator display" value="0" readonly>
-<div class="keys" id="keys">
-<button class="clear" data-action="clear">AC</button><button data-action="delete">DEL</button><button class="op" data-value="%">%</button><button class="op" data-value="/">÷</button>
-<button data-value="7">7</button><button data-value="8">8</button><button data-value="9">9</button><button class="op" data-value="*">×</button>
-<button data-value="4">4</button><button data-value="5">5</button><button data-value="6">6</button><button class="op" data-value="-">−</button>
-<button data-value="1">1</button><button data-value="2">2</button><button data-value="3">3</button><button class="op" data-value="+">+</button>
-<button data-value="0">0</button><button data-value=".">.</button><button data-action="sign">±</button><button class="op" data-action="equals">=</button>
-</div>
-</div>
-</section>
-<p class="note">For calculation only. Actual game outcomes are random; a multiplier entered here is an input, not a forecast or guarantee.</p>
-</main>
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#111318;color:#fff;font-family:Arial,sans-serif}body{display:flex;justify-content:center;align-items:center;min-height:100dvh;padding:18px}.phone{width:min(100%,390px);min-height:650px;display:flex;flex-direction:column;justify-content:flex-end;padding:22px 16px 26px}.brand{font-size:13px;letter-spacing:4px;font-weight:800;color:#e94b58;margin-bottom:auto;padding:12px 4px}.display{min-height:170px;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end;padding:18px 6px 24px;overflow:hidden}.expression{min-height:28px;color:#89909b;font-size:20px;word-break:break-all;text-align:right}.result{font-size:clamp(42px,13vw,64px);font-weight:300;letter-spacing:-2px;max-width:100%;overflow-wrap:anywhere;text-align:right}.keys{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}button{aspect-ratio:1;border:0;border-radius:50%;font-size:27px;font-weight:500;color:#fff;background:#292c33;cursor:pointer;-webkit-tap-highlight-color:transparent}button:active{filter:brightness(1.35);transform:scale(.97)}button.function{background:#a3a7af;color:#17191d}button.operator{background:#e94b58;color:white}button.operator.active{background:#fff;color:#e94b58}button.zero{grid-column:span 2;aspect-ratio:auto;border-radius:48px;text-align:left;padding-left:30px}.foot{text-align:center;color:#555d68;font-size:10px;letter-spacing:2px;margin-top:22px}
+</style></head><body><main class="phone"><div class="brand">PHANTOM</div><section class="display" aria-live="polite"><div class="expression" id="expression"></div><div class="result" id="result">0</div></section>
+<section class="keys" id="keys">
+<button class="function" data-act="clear">AC</button><button class="function" data-act="sign">+/−</button><button class="function" data-act="percent">%</button><button class="operator" data-op="÷">÷</button>
+<button data-num="7">7</button><button data-num="8">8</button><button data-num="9">9</button><button class="operator" data-op="×">×</button>
+<button data-num="4">4</button><button data-num="5">5</button><button data-num="6">6</button><button class="operator" data-op="−">−</button>
+<button data-num="1">1</button><button data-num="2">2</button><button data-num="3">3</button><button class="operator" data-op="+">+</button>
+<button class="zero" data-num="0">0</button><button data-act="decimal">.</button><button class="operator" data-act="equals">=</button></section><div class="foot">SIMPLE • FAST • OFFLINE</div></main>
 <script>
-const stake=document.getElementById('stake'), mult=document.getElementById('multiplier');
-const fmt=n=>Number.isFinite(n)?n.toLocaleString(undefined,{maximumFractionDigits:2}):'—';
-function update(){const s=Number(stake.value),m=Number(mult.value);const ok=stake.value!==''&&mult.value!==''&&s>=0&&m>=1&&Number.isFinite(s*m);document.getElementById('gross').textContent=ok?fmt(s*m):'—';document.getElementById('profit').textContent=ok?fmt(s*m-s):'—'}
-stake.addEventListener('input',update);mult.addEventListener('input',update);
-document.getElementById('resetPayout').addEventListener('click',()=>{stake.value='';mult.value='';update()});
-let expr='',fresh=true;const screen=document.getElementById('screen');
-function show(){screen.value=expr||'0'}
-document.getElementById('keys').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.action,v=b.dataset.value;
-if(a==='clear'){expr='';fresh=true}
-else if(a==='delete'){expr=expr.slice(0,-1)}
-else if(a==='sign'){if(expr&&!/[+*/-]$/.test(expr)){const match=expr.match(/(\d*\.?\d+)$/);if(match){const start=match.index;expr=expr.slice(0,start)+(Number(match[0])*-1)}}}
-else if(a==='equals'){try{if(!expr||!/^[0-9+*/%.() -]+$/.test(expr))throw Error();const result=Function('"use strict";return ('+expr+')')();if(!Number.isFinite(result))throw Error();expr=String(Number(result.toFixed(10)));fresh=true}catch{expr='Error';fresh=true}}
-else if(v!==undefined){if(expr==='Error'||fresh&&/[0-9.]/.test(v)){expr='';fresh=false}if(/[+*/-]/.test(v)&&(!expr||/[+*/-]$/.test(expr)))return;expr+=v}
-show()});
+let current='0',stored=null,operator=null,waiting=false,done=false;
+const result=document.getElementById('result'),expression=document.getElementById('expression');
+function render(){result.textContent=current}
+function fmt(n){return Number.isFinite(n)?String(Number(n.toPrecision(11))):'Error'}
+function calc(a,b,o){return o==='+'?a+b:o==='−'?a-b:o==='×'?a*b:o==='÷'?(b===0?NaN:a/b):b}
+function digit(n){if(current==='Error'||waiting||done){current=n;waiting=false;done=false}else if(current.length<15)current=current==='0'?n:current+n;render()}
+function choose(o){if(current==='Error')return;let n=Number(current);if(operator&&stored!==null&&!waiting){current=fmt(calc(stored,n,operator));stored=Number(current)}else stored=n;operator=o;waiting=true;done=false;document.querySelectorAll('[data-op]').forEach(b=>b.classList.toggle('active',b.dataset.op===o));expression.textContent=stored+' '+o;render()}
+function clear(){current='0';stored=null;operator=null;waiting=false;done=false;expression.textContent='';document.querySelectorAll('[data-op]').forEach(b=>b.classList.remove('active'));render()}
+function equals(){if(operator===null||stored===null||current==='Error')return;let a=stored,b=Number(current),o=operator;expression.textContent=a+' '+o+' '+b+' =';current=fmt(calc(a,b,o));stored=null;operator=null;waiting=true;done=true;document.querySelectorAll('[data-op]').forEach(b=>b.classList.remove('active'));render()}
+document.getElementById('keys').addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.num!==undefined)digit(b.dataset.num);else if(b.dataset.op)choose(b.dataset.op);else switch(b.dataset.act){case'clear':clear();break;case'equals':equals();break;case'decimal':if(current==='Error'||waiting||done){current='0.';waiting=false;done=false}else if(!current.includes('.'))current+='.';render();break;case'sign':if(current!=='0'&&current!=='Error')current=fmt(-Number(current));render();break;case'percent':if(current!=='Error')current=fmt(Number(current)/100);render();break}});
+document.addEventListener('keydown',e=>{if(/^[0-9]$/.test(e.key))digit(e.key);else if(e.key==='.')document.querySelector('[data-act=decimal]').click();else if(e.key==='Enter'||e.key==='=')equals();else if(e.key==='Escape')clear();else if(e.key==='Backspace'){current=current.length>1?current.slice(0,-1):'0';render()}else if(['+','-','*','/'].includes(e.key)){e.preventDefault();choose(({'+':'+','-':'−','*':'×','/':'÷'})[e.key])}});
 </script></body></html>
